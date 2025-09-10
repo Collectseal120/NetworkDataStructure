@@ -191,16 +191,13 @@
                     ctx.fillText(n.data, n.x, n.y);
                 });
 
-                ctx.beginPath();
-                ctx.arc(mousePosition.x, mousePosition.y, 5, 0, Math.PI * 2);
-                ctx.fillStyle = "red";
-                ctx.fill();
             }
 
 
             function tick() {
                 if (isPaused) {
                     requestAnimationFrame(tick);
+                    drawGraph();
                     return;
                 }
                 if (nodes.length > 0) {
@@ -234,6 +231,25 @@
             });
 
             canvasElem.addEventListener('mousemove', function(event) {
+                if(graphData === null) return;
+                const pos = getMousePosOnGraph(event);
+                const hoveredNode = getNodeAtPosition(pos);
+                mousePosition = getMousePosOnGraph(event);
+
+                if (lastHoveredNode && lastHoveredNode !== hoveredNode) {
+                    lastHoveredNode.color = "lightblue";
+                }
+
+                if (hoveredNode) {
+                    canvasElem.style.cursor = 'pointer';
+                    hoveredNode.color = "orange";
+                    console.log(`Mouse Pos: (${pos.x}, ${pos.y}), Node Pos: (${hoveredNode.x}, ${hoveredNode.y})`);
+                } else {
+                    canvasElem.style.cursor = 'default';
+                }
+
+                lastHoveredNode = hoveredNode;
+
                 if (!isDragging) return;
                 const rect = this.getBoundingClientRect();
                 const mouseX = event.clientX - rect.left;
@@ -273,13 +289,20 @@
                 }
             });
 
-            function getMousePosOnGraph(event) {
+            function windowToCanvas(event) {
                 const rect = canvas.getBoundingClientRect();
-                const mouseX = event.clientX - rect.left;
-                const mouseY = event.clientY - rect.top;
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const x = (event.clientX - rect.left) * scaleX;
+                const y = (event.clientY - rect.top) * scaleY;
+                return { x, y };
+            }
+
+            function getMousePosOnGraph(event) {
+                const canvasP = windowToCanvas(event);
                 return {
-                    x: (mouseX - canvasStartPos.x) / scale,
-                    y: (mouseY - canvasStartPos.y) / scale
+                    x: (canvasP.x - canvasStartPos.x) / scale,
+                    y: (canvasP.y - canvasStartPos.y) / scale
                 };
             }
 
@@ -293,27 +316,6 @@
 
             let lastHoveredNode = null;
 
-            canvasElem.addEventListener('mousemove', function(event) {
-                if (!graphData) return;
-                const pos = getMousePosOnGraph(event);
-                const hoveredNode = getNodeAtPosition(pos);
-                mousePosition = getMousePosOnGraph(event);
-
-                if (lastHoveredNode && lastHoveredNode !== hoveredNode) {
-                    lastHoveredNode.color = "lightblue";
-                }
-
-                if (hoveredNode) {
-                    canvasElem.style.cursor = 'pointer';
-                    hoveredNode.color = "orange";
-                    console.log(`Mouse Pos: (${pos.x}, ${pos.y}), Node Pos: (${hoveredNode.x}, ${hoveredNode.y})`);
-                } else {
-                    canvasElem.style.cursor = 'default';
-                }
-
-                lastHoveredNode = hoveredNode;
-                drawGraph();
-            });
 
             let graphData = null;
             fetchGraphData().then(graph => {

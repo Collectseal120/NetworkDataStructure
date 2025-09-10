@@ -75,8 +75,8 @@ class DisplayGraph:
         app.run(debug=True)
 
 if __name__ == "__main__":
-    num_nodes = 2
-    num_edges = 1
+    num_nodes = 200
+    num_edges = 10
 
     node_list = [Node(i) for i in range(num_nodes)]
     g = Graph()
