@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Graph Visualization</title>
+        <style>
+            body {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                height: 99.9vh;
+                width: 100vw;
+                margin: 0;
+            }
+            canvas {
+                border: 1px solid black;
+                width: 100%;
+                height: 100%;
+            }
+            #pauseButton {
+                position: absolute;
+                bottom: 10px;
+                left: 10px;
+                background: rgba(109, 109, 109, 0.205);
+                border: none;
+                cursor: pointer;
+                padding: 5px;
+                width: 50px;
+                border-radius: 6px;
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="graphCanvas" width="2000" height="1000"></canvas>
+        <button id="pauseButton">
+            <?xml version="1.0" encoding="utf-8"?><svg fill="#000000" width="auto" height="auto" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.54,9,8.88,3.46a3.42,3.42,0,0,0-5.13,3V17.58A3.42,3.42,0,0,0,7.17,21a3.43,3.43,0,0,0,1.71-.46L18.54,15a3.42,3.42,0,0,0,0-5.92Zm-1,4.19L7.88,18.81a1.44,1.44,0,0,1-1.42,0,1.42,1.42,0,0,1-.71-1.23V6.42a1.42,1.42,0,0,1,.71-1.23A1.51,1.51,0,0,1,7.17,5a1.54,1.54,0,0,1,.71.19l9.66,5.58a1.42,1.42,0,0,1,0,2.46Z"/></svg>
+        </button>
+
+         <script>
+            const canvas = document.getElementById('graphCanvas');
+            const ctx = canvas.getContext('2d');
+
+            const canvasStartPos = { x: 0, y: 0 };
+            const dragSpeed = 90;
+            const zoomSpeed = 0.1;
+
+            var mousePosition = { x: 0, y: 0 };
+            var isPaused = false;
+            const pauseButton = document.getElementById('pauseButton');
+            pauseButton.addEventListener('click', function() {
+                isPaused = !isPaused;
+                if (isPaused) {
+                    pauseButton.style.background = "rgba(255, 0, 0, 0.205)";
+                    pauseButton.innerHTML = `
+                    <svg fill="#000000" width="auto" height="auto" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M7.5,4 C6.67157288,4 6,4.67157288 6,5.5 L6,18.5 C6,19.3284271 6.67157288,20 7.5,20 L8.5,20 C9.32842712,20 10,19.3284271 10,18.5 L10,5.5 C10,4.67157288 9.32842712,4 8.5,4 L7.5,4 Z M7.5,3 L8.5,3 C9.88071187,3 11,4.11928813 11,5.5 L11,18.5 C11,19.8807119 9.88071187,21 8.5,21 L7.5,21 C6.11928813,21 5,19.8807119 5,18.5 L5,5.5 C5,4.11928813 6.11928813,3 7.5,3 Z M15.5,3 L16.5,3 C17.8807119,3 19,4.11928813 19,5.5 L19,18.5 C19,19.8807119 17.8807119,21 16.5,21 L15.5,21 C14.1192881,21 13,19.8807119 13,18.5 L13,5.5 C13,4.11928813 14.1192881,3 15.5,3 Z M15.5,4 C14.6715729,4 14,4.67157288 14,5.5 L14,18.5 C14,19.3284271 14.6715729,20 15.5,20 L16.5,20 C17.3284271,20 18,19.3284271 18,18.5 L18,5.5 C18,4.67157288 17.3284271,4 16.5,4 L15.5,4 Z"/>
+                    </svg>
+                    `;
+                } else {
+                    pauseButton.style.background = "rgba(109, 109, 109, 0.205)";
+                    pauseButton.innerHTML = `
+                    <?xml version="1.0" encoding="utf-8"?><svg fill="#000000" width="auto" height="auto" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.54,9,8.88,3.46a3.42,3.42,0,0,0-5.13,3V17.58A3.42,3.42,0,0,0,7.17,21a3.43,3.43,0,0,0,1.71-.46L18.54,15a3.42,3.42,0,0,0,0-5.92Zm-1,4.19L7.88,18.81a1.44,1.44,0,0,1-1.42,0,1.42,1.42,0,0,1-.71-1.23V6.42a1.42,1.42,0,0,1,.71-1.23A1.51,1.51,0,0,1,7.17,5a1.54,1.54,0,0,1,.71.19l9.66,5.58a1.42,1.42,0,0,1,0,2.46Z"/></svg>
+                    `;
+                }
+            });
+
+            function fetchGraphData() {
+                return fetch('/get_data')
+                    .then(response => response.json())
+                    .then(data => {
+                        console.log('Graph data:', data);
+                        return data;
+                    })
+                    .catch(error => {
+                        console.error('Error fetching graph data:', error);
+                    });
+            }
+
+            // --- Force-directed layout state ---
+            let nodes = [];
+            let nodeMap = {};
+            const radius = 20;
+
+            // Physics parameters
+            const repulsionStrength = 10000;
+            const springLength = 150;
+            const springStrength = 0.01;
+            const damping = 0.85;
+            const friction = 0.95;
+
+            function initNodes(graph) {
+                const nodeCount = Object.keys(graph).length;
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height / 2;
+                const spacing = 10;
+
+                let angleStep = (2 * Math.PI) / Math.max(nodeCount, 1);
+                let i = 0;
+                nodes = Object.values(graph).map(n => {
+                    const r = spacing * i;
+                    const angle = angleStep * i;
+                    const x = centerX + r * Math.cos(angle);
+                    const y = centerY + r * Math.sin(angle);
+                    const color = "lightblue";
+                    i++;
+                    return {
+                        ...n,
+                        x: x,
+                        y: y,
+                        vx: 0, vy: 0
+                    };
+                });
+                nodeMap = Object.fromEntries(nodes.map(n => [n.key, n]));
+            }
+
+            function simulate() {
+                // Reset forces
+                nodes.forEach(n => { n.fx = 0; n.fy = 0; });
+
+                // Repulsion
+                for (let i = 0; i < nodes.length; i++) {
+                    for (let j = i + 1; j < nodes.length; j++) {
+                        const a = nodes[i], b = nodes[j];
+                        const dx = a.x - b.x;
+                        const dy = a.y - b.y;
+                        const distSq = dx*dx + dy*dy || 0.01;
+                        const force = repulsionStrength / distSq;
+                        const fx = force * dx / Math.sqrt(distSq);
+                        const fy = force * dy / Math.sqrt(distSq);
+                        a.fx += fx; a.fy += fy;
+                        b.fx -= fx; b.fy -= fy;
+                    }
+                }
+
+                // Springs (edges)
+                nodes.forEach(a => {
+                    a.neighbors.forEach(key => {
+                        const b = nodeMap[key];
+                        if (!b) return;
+                        const dx = a.x - b.x;
+                        const dy = a.y - b.y;
+                        const dist = Math.sqrt(dx*dx + dy*dy) || 0.01;
+                        const force = springStrength * (dist - springLength);
+                        const fx = force * dx / dist;
+                        const fy = force * dy / dist;
+                        a.fx -= fx; a.fy -= fy;
+                        b.fx += fx; b.fy += fy;
+                    });
+                });
+
+                // Integrate positions with friction
+                nodes.forEach(n => {
+                    n.vx = (n.vx + n.fx) * damping;
+                    n.vy = (n.vy + n.fy) * damping;
+                    n.vx *= friction;
+                    n.vy *= friction;
+                    n.x += n.vx;
+                    n.y += n.vy;
+                });
+            }
+
+            function drawGraph() {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.setTransform(scale, 0, 0, scale, canvasStartPos.x, canvasStartPos.y);
+
+                // Draw edges
+                ctx.strokeStyle = "gray";
+                nodes.forEach(n => {
+                    n.neighbors.forEach(key => {
+                        const m = nodeMap[key];
+                        if (!m) return;
+                        ctx.beginPath();
+                        ctx.moveTo(n.x, n.y);
+                        ctx.lineTo(m.x, m.y);
+                        ctx.stroke();
+                    });
+                });
+
+                // Draw nodes
+                nodes.forEach(n => {
+                    ctx.beginPath();
+                    ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+                    ctx.fillStyle = n.color || "lightblue";
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.fillStyle = "black";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(n.data, n.x, n.y);
+                });
+
+                ctx.beginPath();
+                ctx.arc(mousePosition.x, mousePosition.y, 5, 0, Math.PI * 2);
+                ctx.fillStyle = "red";
+                ctx.fill();
+            }
+
+
+            function tick() {
+                if (isPaused) {
+                    requestAnimationFrame(tick);
+                    return;
+                }
+                if (nodes.length > 0) {
+                    simulate();
+                    drawGraph();
+                }
+                requestAnimationFrame(tick);
+            }
+
+
+            var clickPos = null;
+            const canvasElem = document.getElementById('graphCanvas');
+            let isDragging = false;
+
+            canvasElem.addEventListener('mousedown', function(event) {
+                const rect = this.getBoundingClientRect();
+                const mouseX = event.clientX - rect.left;
+                const mouseY = event.clientY - rect.top;
+                clickPos = { x: mouseX, y: mouseY };
+                isDragging = true;
+            });
+
+            canvasElem.addEventListener('mouseup', function(event) {
+                isDragging = false;
+                clickPos = null;
+            });
+
+            canvasElem.addEventListener('mouseleave', function(event) {
+                isDragging = false;
+                clickPos = null;
+            });
+
+            canvasElem.addEventListener('mousemove', function(event) {
+                if (!isDragging) return;
+                const rect = this.getBoundingClientRect();
+                const mouseX = event.clientX - rect.left;
+                const mouseY = event.clientY - rect.top;
+                if (clickPos) {
+                    const deltaX = mouseX - clickPos.x;
+                    const deltaY = mouseY - clickPos.y;
+                    canvasStartPos.x += deltaX;
+                    canvasStartPos.y += deltaY;
+                    clickPos = { x: mouseX, y: mouseY };
+                    drawGraph();
+                }
+            });
+
+            let scale = 1;
+
+            canvasElem.addEventListener('wheel', function(event) {
+                event.preventDefault();
+                const delta = Math.sign(event.deltaY);
+                const zoomFactor = 1 - (delta * zoomSpeed);
+
+
+                const prevScale = scale;
+                scale *= zoomFactor;
+
+                const rect = this.getBoundingClientRect();
+                const mouseX = event.clientX - rect.left;
+                const mouseY = event.clientY - rect.top;
+
+                const graphX = (mouseX - canvasStartPos.x) / prevScale;
+                const graphY = (mouseY - canvasStartPos.y) / prevScale;
+
+                canvasStartPos.x = mouseX - graphX * scale;
+                canvasStartPos.y = mouseY - graphY * scale;
+                if (graphData) {
+                    drawGraph(graphData);
+                }
+            });
+
+            function getMousePosOnGraph(event) {
+                const rect = canvas.getBoundingClientRect();
+                const mouseX = event.clientX - rect.left;
+                const mouseY = event.clientY - rect.top;
+                return {
+                    x: (mouseX - canvasStartPos.x) / scale,
+                    y: (mouseY - canvasStartPos.y) / scale
+                };
+            }
+
+            function getNodeAtPosition(pos) {
+                return nodes.find(n => {
+                    const dx = n.x - pos.x;
+                    const dy = n.y - pos.y;
+                    return Math.sqrt(dx * dx + dy * dy) <= radius;
+                });
+            }
+
+            let lastHoveredNode = null;
+
+            canvasElem.addEventListener('mousemove', function(event) {
+                if (!graphData) return;
+                const pos = getMousePosOnGraph(event);
+                const hoveredNode = getNodeAtPosition(pos);
+                mousePosition = getMousePosOnGraph(event);
+
+                if (lastHoveredNode && lastHoveredNode !== hoveredNode) {
+                    lastHoveredNode.color = "lightblue";
+                }
+
+                if (hoveredNode) {
+                    canvasElem.style.cursor = 'pointer';
+                    hoveredNode.color = "orange";
+                    console.log(`Mouse Pos: (${pos.x}, ${pos.y}), Node Pos: (${hoveredNode.x}, ${hoveredNode.y})`);
+                } else {
+                    canvasElem.style.cursor = 'default';
+                }
+
+                lastHoveredNode = hoveredNode;
+                drawGraph();
+            });
+
+            let graphData = null;
+            fetchGraphData().then(graph => {
+                graphData = graph;
+                initNodes(graphData);
+                tick();
+            });
+        </script>
+    </body>
+</html>
