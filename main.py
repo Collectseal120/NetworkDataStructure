@@ -3,6 +3,10 @@ import uuid
 from flask import Flask, render_template, jsonify
 import json
 import random
+from PyQt5.QtWidgets import QApplication, QMainWindow
+from PyQt5 import QtWebEngineWidgets
+from PyQt5.QtCore import QUrl
+import threading
 class Graph:
     def __init__(self):
         self.graph = {}
@@ -57,9 +61,19 @@ class Node:
         return {"data": self.data, "key": self.key, "neighbors": [n.key for n in self.neighbors]}
 
 
-class DisplayGraph:
+class DisplayGraph(QMainWindow):
     def __init__(self, graph):
+        super().__init__()
         self.graph = graph
+
+        # Start Flask in a background thread
+        threading.Thread(target=self.display, daemon=True).start()
+
+        self.setWindowTitle("Graph visualisation")
+        view = QtWebEngineWidgets.QWebEngineView()
+        view.load(QUrl('http://127.0.0.1:5000'))
+
+        self.setCentralWidget(view)
 
     def display(self):
         app = Flask(__name__)
@@ -67,18 +81,32 @@ class DisplayGraph:
         @app.route('/')
         def index():
             return render_template('graph.html')
-        
+
         @app.route('/get_data')
         def get_data():
-            return  jsonify(self.graph.__json__())
+            return jsonify(self.graph.__json__())
 
-        app.run(debug=True)
+        # Disable reloader for thread safety
+        app.run(debug=False, use_reloader=False)
 
+
+def random_name(length=6):
+    consonants = "bcdfghjklmnpqrstvwxyz"
+    vowels = "aeiou"
+    name = ""
+    for i in range(length):
+        if i % 2 == 0:
+            name += random.choice(consonants)
+        else:
+            name += random.choice(vowels)
+    return name.capitalize()
 if __name__ == "__main__":
-    num_nodes = 200
-    num_edges = 10
+    num_nodes = 1000
+    num_edges = 800
 
-    node_list = [Node(i) for i in range(num_nodes)]
+    names = ["Alice", "Bob", "Charlie", "David", "Eve", "Frank", "Grace", "Heidi", "Ivan", "Judy"]
+
+    node_list = [Node(random_name(random.randint(4, 9))) for i in range(num_nodes)]
     g = Graph()
 
     # Ensure all nodes are connected by creating a spanning tree first
@@ -103,4 +131,12 @@ if __name__ == "__main__":
 
     #g.BFS(node_list[1])
 
-    DisplayGraph(g).display()
+    #DisplayGraph(g).display()
+    app = QApplication([])
+
+
+    window = DisplayGraph(g)
+    window.show()
+
+
+    app.exec()

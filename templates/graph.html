@@ -12,6 +12,7 @@
                 height: 99.9vh;
                 width: 100vw;
                 margin: 0;
+                overflow: hidden;
             }
             canvas {
                 border: 1px solid black;
@@ -29,13 +30,42 @@
                 width: 50px;
                 border-radius: 6px;
             }
+            #searchInput {
+                position: absolute;
+                top: 10px;
+                left: 10px;
+                padding: 5px;
+                border-radius: 6px;
+                border: 1px solid #ccc;
+                width: 200px;
+            }
+            #nextBtn, #prevBtn {
+                position: absolute;
+                top: 10px;
+                left: 220px;
+                padding: 5px 10px;
+                border-radius: 6px;
+                border: 1px solid #ccc;
+                background: #f0f0f0;
+                cursor: pointer;
+                margin-left: 5px;
+            }
+            #prevBtn {
+                left: 290px;
+            }
+
         </style>
+        <script src="https://cdn.jsdelivr.net/npm/fuse.js@6.6.2"></script>
     </head>
     <body>
         <canvas id="graphCanvas" width="2000" height="1000"></canvas>
         <button id="pauseButton">
             <?xml version="1.0" encoding="utf-8"?><svg fill="#000000" width="auto" height="auto" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.54,9,8.88,3.46a3.42,3.42,0,0,0-5.13,3V17.58A3.42,3.42,0,0,0,7.17,21a3.43,3.43,0,0,0,1.71-.46L18.54,15a3.42,3.42,0,0,0,0-5.92Zm-1,4.19L7.88,18.81a1.44,1.44,0,0,1-1.42,0,1.42,1.42,0,0,1-.71-1.23V6.42a1.42,1.42,0,0,1,.71-1.23A1.51,1.51,0,0,1,7.17,5a1.54,1.54,0,0,1,.71.19l9.66,5.58a1.42,1.42,0,0,1,0,2.46Z"/></svg>
         </button>
+
+        <input id="searchInput" type="text" id="search" placeholder="Search..." />
+        <button id="nextBtn">Next</button>
+        <button id="prevBtn">Prev</button>
 
          <script>
             const canvas = document.getElementById('graphCanvas');
@@ -82,12 +112,17 @@
             let nodeMap = {};
             const radius = 20;
 
+            let fuse = null;
+            let results = [];
+            let currentIndex = -1;
+
+
             // Physics parameters
             const repulsionStrength = 10000;
-            const springLength = 150;
+            const springLength = 50;
             const springStrength = 0.01;
             const damping = 0.85;
-            const friction = 0.95;
+            const friction = 0.9;
 
             function initNodes(graph) {
                 const nodeCount = Object.keys(graph).length;
@@ -112,6 +147,11 @@
                     };
                 });
                 nodeMap = Object.fromEntries(nodes.map(n => [n.key, n]));
+
+                fuse = new Fuse(nodes, {
+                    keys: ["data"],
+                    threshold: 0.3,
+                });
             }
 
             function simulate() {
@@ -194,14 +234,17 @@
             }
 
 
+
             function tick() {
                 if (isPaused) {
                     requestAnimationFrame(tick);
+                    dragNode();
                     drawGraph();
                     return;
                 }
                 if (nodes.length > 0) {
                     simulate();
+                    dragNode();
                     drawGraph();
                 }
                 requestAnimationFrame(tick);
@@ -211,6 +254,15 @@
             var clickPos = null;
             const canvasElem = document.getElementById('graphCanvas');
             let isDragging = false;
+            let isDraggingNode = false;
+
+            function dragNode(){
+                if (draggedNode && isDraggingNode) {
+                    draggedNode.x = mousePosition.x;
+                    draggedNode.y = mousePosition.y;
+                    draggedNode.color = "orange";
+                }
+            }
 
             canvasElem.addEventListener('mousedown', function(event) {
                 const rect = this.getBoundingClientRect();
@@ -218,23 +270,34 @@
                 const mouseY = event.clientY - rect.top;
                 clickPos = { x: mouseX, y: mouseY };
                 isDragging = true;
+                const pos = getMousePosOnGraph(event);
+                const hoveredNode = getNodeAtPosition(pos);
+                if (hoveredNode) {
+                    isDraggingNode = true;
+                    draggedNode = hoveredNode;
+                }
             });
 
             canvasElem.addEventListener('mouseup', function(event) {
                 isDragging = false;
+                isDraggingNode = false;
                 clickPos = null;
+
+                draggedNode.color = "lightblue"
             });
 
             canvasElem.addEventListener('mouseleave', function(event) {
                 isDragging = false;
                 clickPos = null;
             });
-
+            let draggedNode = null;
             canvasElem.addEventListener('mousemove', function(event) {
                 if(graphData === null) return;
                 const pos = getMousePosOnGraph(event);
                 const hoveredNode = getNodeAtPosition(pos);
                 mousePosition = getMousePosOnGraph(event);
+
+
 
                 if (lastHoveredNode && lastHoveredNode !== hoveredNode) {
                     lastHoveredNode.color = "lightblue";
@@ -250,7 +313,9 @@
 
                 lastHoveredNode = hoveredNode;
 
-                if (!isDragging) return;
+
+
+                if (!isDragging || isDraggingNode) return;
                 const rect = this.getBoundingClientRect();
                 const mouseX = event.clientX - rect.left;
                 const mouseY = event.clientY - rect.top;
@@ -315,6 +380,58 @@
             }
 
             let lastHoveredNode = null;
+
+
+            function panToNode(node) {
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height / 2;
+                canvasStartPos.x = centerX - node.x * scale;
+                canvasStartPos.y = centerY - node.y * scale;
+                drawGraph();
+            }
+
+            function searchNodeByData(query) {
+                const results = fuse.search(query);
+                return results.length ? results[0].item : null;
+            }
+            let lastMatch = null;
+
+            function highlightMatch(match) {
+                if (lastMatch && lastMatch !== match) {
+                    lastMatch.color = "lightblue";
+                }
+                panToNode(match);
+                match.color = "yellow";
+                lastMatch = match;
+                console.log("Active match:", match.data);
+            }
+
+            function searchNodesByData(query) {
+                return fuse.search(query).map(r => r.item); // return all matches
+            }
+
+            document.getElementById("searchInput").addEventListener("input", (e) => {
+                results = searchNodesByData(e.target.value);
+                currentIndex = -1;
+                if (results.length) {
+                    currentIndex = 0;
+                    highlightMatch(results[currentIndex]);
+                } else {
+                    console.log("No matches");
+                }
+            });
+
+            document.getElementById("nextBtn").addEventListener("click", () => {
+                if (!results.length) return;
+                currentIndex = (currentIndex + 1) % results.length;
+                highlightMatch(results[currentIndex]);
+            });
+
+            document.getElementById("prevBtn").addEventListener("click", () => {
+                if (!results.length) return;
+                currentIndex = (currentIndex - 1 + results.length) % results.length;
+                highlightMatch(results[currentIndex]);
+            });
 
 
             let graphData = null;
